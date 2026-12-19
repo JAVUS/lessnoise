@@ -64,11 +64,34 @@ func aRejilla(_ c: Captura, desde: Double, n: Int, f: Double) -> [Float] {
 switch args.dropFirst().first {
 case "sim":
     var ok = true
-    for (f, b) in [(16000.0, 128), (44100, 256), (48000, 256), (96000, 256), (48000, 512)] {
+    for (f, b) in [(8000.0, 128), (16000, 128), (24000, 128), (44100, 256), (48000, 256), (48000, 512), (88200, 512), (96000, 512), (176400, 1024), (192000, 1024)] {
         for p in [-300.0, 0, 300] { ok = simular(f, bloqueE: b, ppm: p, minutos: 10) && ok }
     }
     ok = simular(48000, bloqueE: 256, ppm: 100, minutos: 120) && ok
     print(ok ? "SIMULACIÓN: OK" : "SIMULACIÓN: FALLO"); exit(ok ? 0 : 1)
+case "canales": // comprueba la elección de canal con bloques sintéticos: la muestra i del canal g vale g + 1 + i/1000
+    func probar(_ nombre: String, _ forma: [Int], _ canal: Int, _ esperado: Float) -> Bool {
+        let n = 64, lista = AudioBufferList.allocate(maximumBuffers: forma.count); var g = 0
+        for (k, c) in forma.enumerated() {
+            let p = UnsafeMutablePointer<Float>.allocate(capacity: n * c)
+            for i in 0..<n { for j in 0..<c { p[i*c + j] = Float(g + j + 1) + Float(i) / 1000 } }
+            lista[k] = AudioBuffer(mNumberChannels: UInt32(c), mDataByteSize: UInt32(n * c * 4), mData: p); g += c
+        }
+        guard let f = Cadena.fuente(lista, canal: canal) else { print("\(nombre): sin fuente  FALLO"); return false }
+        let v = 0.5 * (f.a[3 * f.pasoA] + f.b[3 * f.pasoB]), ok = abs(v - (esperado + 0.003)) < 1e-5 && f.n == n
+        print("\(nombre): flujos \(forma) canal \(canal == 0 ? "auto" : String(canal)) → \(v)  \(ok ? "OK" : "FALLO")"); return ok
+    }
+    var ok = true
+    ok = probar("mono", [1], 0, 1) && ok
+    ok = probar("estéreo, automático mezcla 1 y 2", [2], 0, 1.5) && ok
+    ok = probar("estéreo, canal 2", [2], 2, 2) && ok
+    ok = probar("interfaz de 8 canales, automático", [8], 0, 1) && ok
+    ok = probar("interfaz de 8 canales, canal 5", [8], 5, 5) && ok
+    ok = probar("estéreo en dos flujos, automático", [1, 1], 0, 1.5) && ok
+    ok = probar("estéreo en dos flujos, canal 2", [1, 1], 2, 2) && ok
+    ok = probar("flujos de 2 y 4 canales, canal 4", [2, 4], 4, 4) && ok
+    ok = probar("canal guardado mayor que los disponibles", [2], 9, 2) && ok
+    print(ok ? "CANALES: OK" : "CANALES: FALLO"); exit(ok ? 0 : 1)
 case "lista":
     for d in HAL.dispositivos() { print("\(d.nombre) | \(d.uid) | ent \(d.entradas) sal \(d.salidas) | \(HAL.frecuencia(d.id)) Hz | virtual \(d.esVirtual)") }
 case "real":

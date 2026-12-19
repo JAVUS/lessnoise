@@ -35,6 +35,12 @@ struct Panel: View {
                     ForEach(m.microfonos) { Text($0.nombre).tag($0.uid) }
                     if let n = m.micAusente { Text("\(n) (desconectado)").tag(m.micUID) }
                 }
+                if m.canalesMic > 1 {
+                    Picker("Canal", selection: Binding(get: { m.canal }, set: { m.elegirCanal($0) })) {
+                        Text(m.canalesMic == 2 ? "Automático (mezcla 1 y 2)" : "Automático (canal 1)").tag(0)
+                        ForEach(1...m.canalesMic, id: \.self) { Text("Canal \($0)").tag($0) }
+                    }
+                }
                 Picker("Entregar en", selection: $m.salidaUID) {
                     ForEach(m.virtuales) { Text($0.nombre).tag($0.uid) }
                     if !m.virtuales.contains(where: { $0.uid == m.salidaUID }) { Text("BlackHole 2ch (no disponible)").tag(m.salidaUID) }

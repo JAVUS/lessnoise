@@ -65,6 +65,9 @@ enum HAL {
         valor(sistema, kAudioHardwarePropertyDefaultInputDevice, AudioDeviceID(0))
     }
 
+    /// Bloques de entre 3 y 8 ms a cualquier frecuencia, para que el retraso sea bajo.
+    static func bloqueSugerido(_ f: Double) -> Int { f <= 32000 ? 128 : f <= 64000 ? 256 : f <= 128000 ? 512 : 1024 }
+
     /// Pide un tamaño de bloque para este proceso y devuelve el que quedó.
     static func fijarBloque(_ id: AudioDeviceID, _ pedido: Int) -> Int {
         var n = UInt32(pedido)

@@ -21,6 +21,8 @@ enum Reloj {
 /// Micrófono → búfer y remuestreo → aislamiento de voz → dispositivo virtual.
 final class Cadena: @unchecked Sendable {
     let mic: AudioDeviceID, salida: AudioDeviceID
+    /// 0 = automático; 1…N = usar solo ese canal del micrófono.
+    let canal: Int
     let puente: Remuestreador
     let bloqueMic: Int, bloqueSalida: Int
     private(set) var latenciaMotor = 0.0
@@ -35,14 +37,13 @@ final class Cadena: @unchecked Sendable {
     let ciclosMic = Atomic<Int>(0), ciclosSalida = Atomic<Int>(0), errores = Atomic<Int>(0)
     private let picoEntrada = Atomic<UInt32>(0), picoSalida = Atomic<UInt32>(0)
 
-    init(mic: AudioDeviceID, salida: AudioDeviceID, mezcla: Float) throws {
-        self.mic = mic; self.salida = salida
+    init(mic: AudioDeviceID, salida: AudioDeviceID, mezcla: Float, canal: Int = 0) throws {
+        self.mic = mic; self.salida = salida; self.canal = canal
         Reloj.preparar()
         mono = .allocate(capacity: Self.maximo); mono.initialize(repeating: 0, count: Self.maximo)
         let fe = HAL.frecuencia(mic), fs = HAL.frecuencia(salida)
-        // Bloques de unos 5 ms para que el retraso sea bajo.
-        bloqueMic = HAL.fijarBloque(mic, fe > 32000 ? 256 : 128)
-        bloqueSalida = HAL.fijarBloque(salida, 256)
+        bloqueMic = HAL.fijarBloque(mic, HAL.bloqueSugerido(fe))
+        bloqueSalida = HAL.fijarBloque(salida, HAL.bloqueSugerido(fs))
         puente = Remuestreador(entrada: max(fe, 1), salida: max(fs, 1), bloqueEntrada: bloqueMic, bloqueSalida: bloqueSalida)
         marca.mFlags = .sampleTimeValid
         guard fe > 0, fs > 0 else { throw ErrorAudio(description: "No se pudo leer la frecuencia del dispositivo") }
@@ -97,7 +98,9 @@ final class Cadena: @unchecked Sendable {
 
     func iniciar() throws {
         do {
-            try exigir(AudioDeviceCreateIOProcIDWithBlock(&procMic, mic, nil) { [unowned self] ahora, ent, _, _, _ in
+            try exigir(AudioDeviceCreateIOProcIDWithBlock(&procMic, mic, nil) { [unowned self] ahora, ent, _, sal, _ in
+                // Si el micrófono también es altavoz (auriculares), su salida queda en silencio.
+                for b in UnsafeMutableAudioBufferListPointer(sal) { if let d = b.mData { memset(d, 0, Int(b.mDataByteSize)) } }
                 recibir(ent, Reloj.segundos(ahora.pointee.mHostTime))
             }, "No se pudo abrir el micrófono")
             try exigir(AudioDeviceCreateIOProcIDWithBlock(&procSalida, salida, nil) { [unowned self] ahora, _, _, sal, _ in
@@ -125,14 +128,39 @@ final class Cadena: @unchecked Sendable {
         if v > Float(bitPattern: a.load(ordering: .relaxed)) { a.store(v.bitPattern, ordering: .relaxed) }
     }
 
+    /// De dónde sale la voz en un bloque: la muestra i es el promedio de a[i·pasoA] y b[i·pasoB].
+    struct Fuente { let a: UnsafePointer<Float>, pasoA: Int, b: UnsafePointer<Float>, pasoB: Int, n: Int }
+
+    /// Ubica el canal pedido (1…N), aunque el dispositivo reparta sus canales en varios flujos.
+    /// En automático (0) mezcla los dos canales de un micrófono estéreo; con otra cantidad, usa el primero.
+    static func fuente(_ lista: UnsafeMutableAudioBufferListPointer, canal: Int) -> Fuente? {
+        var total = 0, n = Int.max
+        for b in lista where b.mNumberChannels > 0 && b.mData != nil {
+            total += Int(b.mNumberChannels); n = min(n, Int(b.mDataByteSize) / (4 * Int(b.mNumberChannels)))
+        }
+        guard total > 0, n > 0, n != .max else { return nil }
+        func ubicar(_ k: Int) -> (UnsafePointer<Float>, Int)? {
+            var k = k
+            for b in lista where b.mNumberChannels > 0 {
+                guard let d = b.mData else { continue }
+                let c = Int(b.mNumberChannels)
+                if k < c { return (UnsafePointer(d.assumingMemoryBound(to: Float.self)) + k, c) }
+                k -= c
+            }
+            return nil
+        }
+        if canal >= 1, let (p, s) = ubicar(min(canal, total) - 1) { return Fuente(a: p, pasoA: s, b: p, pasoB: s, n: n) }
+        guard let (p, s) = ubicar(0) else { return nil }
+        if total == 2, let (q, r) = ubicar(1) { return Fuente(a: p, pasoA: s, b: q, pasoB: r, n: n) }
+        return Fuente(a: p, pasoA: s, b: p, pasoB: s, n: n)
+    }
+
     private func recibir(_ ent: UnsafePointer<AudioBufferList>, _ t: Double) {
         ciclosMic.add(1, ordering: .relaxed)
-        let b = ent.pointee.mBuffers, c = Int(b.mNumberChannels)
-        guard ent.pointee.mNumberBuffers > 0, c > 0, let d = b.mData else { return }
-        let p = d.assumingMemoryBound(to: Float.self), n = Int(b.mDataByteSize) / (4 * c)
+        guard let f = Self.fuente(UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: ent)), canal: canal) else { return }
         var pico: Float = 0
-        puente.escribir(n, ahora: t) { i in
-            let v = c == 1 ? p[i] : 0.5 * (p[i*c] + p[i*c + 1])
+        puente.escribir(f.n, ahora: t) { i in
+            let v = 0.5 * (f.a[i * f.pasoA] + f.b[i * f.pasoB])
             pico = max(pico, abs(v)); return v
         }
         anotar(picoEntrada, pico)

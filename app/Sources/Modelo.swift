@@ -47,6 +47,9 @@ final class Modelo: ObservableObject {
     @Published private(set) var cortes = 0
     /// El micrófono elegido lleva un rato en silencio absoluto: suele ser su botón de silencio.
     @Published private(set) var micMudo = false
+    /// Canales del micrófono elegido y cuál se usa: 0 = automático. Se recuerda por micrófono.
+    @Published private(set) var canalesMic = 0
+    @Published private(set) var canal = 0
 
     @Published var micUID: String { didSet { if micUID != oldValue { guardar(micUID, "mic"); reiniciar() } } }
     @Published var salidaUID: String { didSet { if salidaUID != oldValue { guardar(salidaUID, "salida"); reiniciar() } } }
@@ -86,6 +89,11 @@ final class Modelo: ObservableObject {
     var micAusente: String? { microfonos.contains { $0.uid == micUID } || micUID.isEmpty ? nil : nombreMic }
 
     private func guardar(_ v: Any, _ k: String) { ajustes.set(v, forKey: k) }
+
+    func elegirCanal(_ c: Int) {
+        guard c != canal else { return }
+        guardar(c, "canal:" + micUID); reiniciar()
+    }
     private func aplicarMezcla() { cadena?.fijarMezcla(limpieza ? Float(intensidad) : 0) }
 
     private func escuchar(_ id: AudioObjectID, _ sel: AudioObjectPropertySelector) {
@@ -144,7 +152,10 @@ final class Modelo: ObservableObject {
         guard let mic = microfonos.first(where: { $0.uid == micUID }) else { estado = .micDesconectado; return }
         nombreMic = mic.nombre; guardar(mic.nombre, "nombreMic")
         do {
-            let c = try Cadena(mic: mic.id, salida: salida.id, mezcla: limpieza ? Float(intensidad) : 0)
+            let elegido = min(max(0, ajustes.integer(forKey: "canal:" + mic.uid)), mic.entradas)
+            if canalesMic != mic.entradas { canalesMic = mic.entradas }
+            if canal != elegido { canal = elegido }
+            let c = try Cadena(mic: mic.id, salida: salida.id, mezcla: limpieza ? Float(intensidad) : 0, canal: elegido)
             try c.iniciar()
             cadena = c; cortesPrevios = 0; segundos = 0; cortes = 0
             for id in [mic.id, salida.id] { escuchar(id, kAudioDevicePropertyNominalSampleRate) }

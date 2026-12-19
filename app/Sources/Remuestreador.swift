@@ -4,8 +4,10 @@ import Synchronization
 /// Une dos dispositivos que no comparten reloj: un búfer circular (un productor, un consumidor)
 /// y un remuestreo que corrige la deriva poco a poco. Sin bloqueos ni reservas en el hilo de audio.
 final class Remuestreador: @unchecked Sendable {
-    static let toques = 32, fases = 512
-    private let capacidad = 1 << 16, mascara = (1 << 16) - 1
+    static let fases = 512
+    /// Largo del filtro. Crece cuando el micrófono va más rápido que la salida, para no dejar pasar aliasing.
+    let toques: Int
+    private let capacidad: Int, mascara: Int
     private let buf: UnsafeMutablePointer<Float>
     private let tabla: UnsafeMutablePointer<Float>
     private let escrito = Atomic<Int>(0)
@@ -31,8 +33,12 @@ final class Remuestreador: @unchecked Sendable {
         frecEntrada = entrada; frecSalida = salida
         objetivo = Double(bloqueSalida) * entrada / salida + Double(bloqueEntrada) / 2 + margen * entrada
         objetivoContinuo = objetivo + Double(bloqueEntrada) / 2
+        toques = min(256, 32 * Int((max(1, entrada / salida)).rounded(.up)))
+        var c = 1 << 16
+        while Double(c) < entrada * 0.6 { c <<= 1 } // al menos 0,6 s de audio a cualquier frecuencia
+        capacidad = c; mascara = c - 1
         buf = .allocate(capacity: capacidad); buf.initialize(repeating: 0, count: capacidad)
-        let T = Self.toques, F = Self.fases
+        let T = toques, F = Self.fases
         tabla = .allocate(capacity: (F + 1) * T)
         let corte = min(1, salida / entrada) * 0.92
         for f in 0...F {
@@ -60,7 +66,7 @@ final class Remuestreador: @unchecked Sendable {
     /// Hilo de salida. Siempre llena `n` muestras; devuelve false si tuvo que poner silencio.
     @discardableResult
     func leer(_ out: UnsafeMutablePointer<Float>, _ n: Int) -> Bool {
-        let T = Self.toques, w = escrito.load(ordering: .acquiring)
+        let T = toques, w = escrito.load(ordering: .acquiring)
         var espera = Double(w - indice - T/2) - fraccion
         if !cebado {
             guard Double(w) >= objetivoContinuo + Double(T) else { return silencio(out, n) }
@@ -99,15 +105,15 @@ final class Remuestreador: @unchecked Sendable {
 
     private func esperaContinua() -> Double {
         Double(bitPattern: faseMic.load(ordering: .relaxed)) + ahora * frecEntrada
-            - Double(indice + Self.toques/2) - fraccion
+            - Double(indice + toques/2) - fraccion
     }
 
     /// Coloca la lectura a la distancia objetivo y devuelve las muestras disponibles.
     private func alinear(_ w: Int) -> Double {
         fraccion = 0; indice = 0
-        indice = min(Int(esperaContinua() - objetivoContinuo), w - Self.toques/2)
+        indice = min(Int(esperaContinua() - objetivoContinuo), w - toques/2)
         error = 0
-        return Double(w - indice - Self.toques/2)
+        return Double(w - indice - toques/2)
     }
 
     private func silencio(_ out: UnsafeMutablePointer<Float>, _ n: Int) -> Bool {
