@@ -1,0 +1,16 @@
+# Entorno y editor locales
+virtual/
+.vscode/
+.DS_Store
+
+# Compilados: cada quien los genera con compilar.sh
+*.app/
+*.driver/
+pruebas/fase0/looptest
+pruebas/fase1/motor_probe
+pruebas/fase1/ritmo
+pruebas/fase1/banco/banco
+
+# Notas de trabajo internas y driver renombrado, que no se usa
+PROYECTO_LessNoise.md
+driver/
