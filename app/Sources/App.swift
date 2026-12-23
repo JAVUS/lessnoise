@@ -1,6 +1,18 @@
+import ServiceManagement
 import SwiftUI
 
 @main
+enum Principal {
+    static func main() {
+        // Para comprobar la instalación desde la Terminal, sin abrir la app.
+        if CommandLine.arguments.contains("--estado-inicio") {
+            print(SMAppService.mainApp.status == .enabled ? "inicio automático: activado" : "inicio automático: desactivado")
+            exit(0)
+        }
+        LessNoiseApp.main()
+    }
+}
+
 struct LessNoiseApp: App {
     @StateObject private var modelo = Modelo()
     var body: some Scene {
@@ -61,6 +73,9 @@ struct Panel: View {
 
             Niveles(md: m.medidores)
 
+            Toggle("Abrir al iniciar sesión", isOn: Binding(get: { m.abrirAlIniciar }, set: { m.fijarAbrirAlIniciar($0) }))
+                .toggleStyle(.checkbox)
+
             HStack {
                 if m.estado == .funcionando {
                     Text("Retraso ≈ \(m.retrasoMs) ms · Cortes: \(m.cortes)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
@@ -71,7 +86,7 @@ struct Panel: View {
         }
         .padding(16)
         .frame(width: 330)
-        .onAppear { m.panelVisible = true }
+        .onAppear { m.panelVisible = true; m.refrescarAbrirAlIniciar() }
         .onDisappear { m.panelVisible = false }
     }
 

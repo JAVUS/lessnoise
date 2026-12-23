@@ -48,10 +48,10 @@ No se distribuye la app ya compilada, porque no tiene firma de desarrollador y m
    ```sh
    git clone https://github.com/JAVUS/lessnoise.git
    cd lessnoise
-   ./app/compilar.sh
+   ./app/instalar.sh --inicio
    ```
-3. Abre `app/LessNoise.app`. Puedes moverla antes a Aplicaciones.
-4. Cuando macOS pregunte, permite que LessNoise use el micrófono.
+   Esto compila la app, la copia a Aplicaciones, la abre y la deja configurada para abrirse al iniciar sesión. Sin `--inicio`, no arranca sola.
+3. Cuando macOS pregunte, permite que LessNoise use el micrófono.
 
 ## Uso
 
@@ -64,7 +64,7 @@ El interruptor **Quitar el ruido** y el control **Intensidad** permiten comparar
 
 ## Limitaciones
 
-- **LessNoise debe estar abierto durante la llamada.** Si lo cierras, los demás dejan de oírte. Todavía no arranca solo al encender la Mac.
+- **LessNoise debe estar abierto durante la llamada.** Si lo cierras, los demás dejan de oírte. Para que arranque solo con la Mac, marca **Abrir al iniciar sesión** en su panel.
 - El motor separa voz de ruido, pero no distingue tu voz de la de otras personas. Alguien que hable cerca de tu micrófono puede oírse.
 - Cada vez que recompilas la app, macOS vuelve a pedir el permiso de micrófono. Para evitarlo, ejecuta una vez `./app/crear_certificado.sh` antes de compilar: crea un certificado local en tu llavero y `compilar.sh` firma con él.
 - Solo limpia tu micrófono, no lo que tú oyes de los demás.
@@ -79,10 +79,11 @@ La app no abre conexiones de red y no escribe audio en disco. Tampoco cambia el 
 |---|---|
 | `app/Sources` | Código de la app, en Swift y sin dependencias externas |
 | `app/compilar.sh` | Compila y firma localmente `LessNoise.app` |
+| `app/instalar.sh` | Compila, instala en Aplicaciones y abre la app |
 | `app/crear_certificado.sh` | Opcional: crea el certificado local para la firma |
 | `pruebas/fase0` | Prueba de 10 minutos de BlackHole con un tono |
 | `pruebas/fase1` | Banco de pruebas del audio: relojes simulados, retraso y cortes |
 
 ## Desinstalar
 
-Cierra LessNoise y borra `LessNoise.app`. Para quitar BlackHole, usa el desinstalador de [su página](https://existential.audio/blackhole/).
+Desmarca **Abrir al iniciar sesión**, cierra LessNoise y borra `LessNoise.app` de Aplicaciones. Para quitar BlackHole, usa el desinstalador de [su página](https://existential.audio/blackhole/).

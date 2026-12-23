@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import CoreAudio
+import ServiceManagement
 import SwiftUI
 
 enum Estado: Equatable {
@@ -50,6 +51,8 @@ final class Modelo: ObservableObject {
     /// Canales del micrófono elegido y cuál se usa: 0 = automático. Se recuerda por micrófono.
     @Published private(set) var canalesMic = 0
     @Published private(set) var canal = 0
+    /// Si macOS abre LessNoise al iniciar sesión. El dato lo guarda el sistema, no la app.
+    @Published private(set) var abrirAlIniciar = SMAppService.mainApp.status == .enabled
 
     @Published var micUID: String { didSet { if micUID != oldValue { guardar(micUID, "mic"); reiniciar() } } }
     @Published var salidaUID: String { didSet { if salidaUID != oldValue { guardar(salidaUID, "salida"); reiniciar() } } }
@@ -81,6 +84,8 @@ final class Modelo: ObservableObject {
         }
         let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.latido() } }
         RunLoop.main.add(t, forMode: .common); temporizador = t
+        // instalar.sh puede dejar pedido el inicio automático; se aplica una sola vez.
+        if ajustes.bool(forKey: "inicioPendiente") { ajustes.removeObject(forKey: "inicioPendiente"); fijarAbrirAlIniciar(true) }
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] _ in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.arrancar() } }
         }
@@ -89,6 +94,19 @@ final class Modelo: ObservableObject {
     var micAusente: String? { microfonos.contains { $0.uid == micUID } || micUID.isEmpty ? nil : nombreMic }
 
     private func guardar(_ v: Any, _ k: String) { ajustes.set(v, forKey: k) }
+
+    func fijarAbrirAlIniciar(_ activar: Bool) {
+        do {
+            if activar { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch { NSLog("LessNoise: no se pudo cambiar el inicio automático: \(error)") }
+        refrescarAbrirAlIniciar()
+    }
+
+    /// El usuario también puede cambiarlo en Ajustes del Sistema → General → Ítems de inicio.
+    func refrescarAbrirAlIniciar() {
+        let v = SMAppService.mainApp.status == .enabled
+        if v != abrirAlIniciar { abrirAlIniciar = v }
+    }
 
     func elegirCanal(_ c: Int) {
         guard c != canal else { return }
