@@ -55,12 +55,12 @@ No se distribuye la app ya compilada, porque no tiene firma de desarrollador y m
 
 ## Uso
 
-1. Haz clic en el icono de onda de sonido en la barra de menús.
+1. Haz clic en el icono de LessNoise en la barra de menús: un círculo con tres barras dentro.
 2. En **Micrófono**, elige tu micrófono real. Deja **Entregar en: BlackHole 2ch**. Si usas una interfaz de audio, elige también el **Canal**.
 3. En Teams o Webex, elige **BlackHole 2ch** como micrófono. Deja tu altavoz de siempre: no elijas BlackHole como altavoz.
 4. Si puedes, desactiva la supresión de ruido propia de la app de llamadas, para no procesar la voz dos veces.
 
-El interruptor **Quitar el ruido** y el control **Intensidad** permiten comparar con la voz original. Las barras **Entrada** y **Salida** muestran si llega sonido.
+El interruptor **Quitar el ruido** y el control **Intensidad** permiten comparar con la voz original. Con el interruptor apagado, el círculo del icono se ve atenuado. Las barras **Entrada** y **Salida** muestran si llega sonido.
 
 ## Limitaciones
 
@@ -81,6 +81,7 @@ La app no abre conexiones de red y no escribe audio en disco. Tampoco cambia el 
 | `app/compilar.sh` | Compila y firma localmente `LessNoise.app` |
 | `app/instalar.sh` | Compila, instala en Aplicaciones y abre la app |
 | `app/crear_certificado.sh` | Opcional: crea el certificado local para la firma |
+| `app/AppIcon.icns`, `app/icono` | Icono de la app y el código que lo dibuja |
 | `pruebas/fase0` | Prueba de 10 minutos de BlackHole con un tono |
 | `pruebas/fase1` | Banco de pruebas del audio: relojes simulados, retraso y cortes |
 

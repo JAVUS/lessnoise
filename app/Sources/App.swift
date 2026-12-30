@@ -19,14 +19,14 @@ struct LessNoiseApp: App {
         MenuBarExtra {
             Panel(m: modelo)
         } label: {
-            Image(systemName: icono).accessibilityLabel("LessNoise: \(modelo.estado.texto)")
+            icono.accessibilityLabel("LessNoise: \(modelo.estado.texto)")
         }
         .menuBarExtraStyle(.window)
     }
-    private var icono: String {
-        if modelo.estado == .iniciando { return "waveform" }
-        if modelo.estado != .funcionando { return "exclamationmark.triangle" }
-        return modelo.limpieza ? "waveform.badge.mic" : "waveform"
+    private var icono: Image {
+        if modelo.estado == .iniciando { return Image(nsImage: IconoBarra.atenuado) }
+        if modelo.estado != .funcionando { return Image(systemName: "exclamationmark.triangle") }
+        return Image(nsImage: modelo.limpieza ? IconoBarra.activo : IconoBarra.atenuado)
     }
 }
 

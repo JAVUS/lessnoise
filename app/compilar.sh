@@ -6,8 +6,9 @@ set -e
 cd "$(dirname "$0")"
 T=$(mktemp -d)
 A="$T/LessNoise.app/Contents"
-mkdir -p "$A/MacOS"
+mkdir -p "$A/MacOS" "$A/Resources"
 cp Info.plist "$A/Info.plist"
+cp AppIcon.icns "$A/Resources/AppIcon.icns"
 swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macosx15.0 Sources/*.swift -o "$A/MacOS/LessNoise"
 ID="-"
 security find-certificate -c "LessNoise Local" >/dev/null 2>&1 && ID="LessNoise Local"
