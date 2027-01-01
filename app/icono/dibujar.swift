@@ -1,11 +1,10 @@
-// Dibuja el icono de la app (tres barras dentro de un círculo, sobre verde) en todos los tamaños que pide macOS.
+// Dibuja el icono de la app (la L y la N con un punto en cada codo, sobre negro tinta) en todos los tamaños
+// que pide macOS. El dibujo de las letras sale de Sources/Marca.swift, el mismo que usa la app.
 // Uso: dibujar <carpeta.iconset>   (lo llama generar.sh)
 import AppKit
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
-
-let verde = CGColor(srgbRed: 0x15 / 255.0, green: 0x80 / 255.0, blue: 0x3D / 255.0, alpha: 1)
 
 // Lado del cuadro redondeado para cada tamaño de lienzo: deja el margen habitual de los iconos de macOS.
 let cajas: [Int: CGFloat] = [16: 14, 32: 26, 64: 52, 128: 104, 256: 206, 512: 412, 1024: 824]
@@ -23,30 +22,26 @@ func dibujar(_ px: Int) -> CGImage {
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -n * 0.01), blur: n * 0.01, color: CGColor(gray: 0, alpha: 0.3))
     ctx.addPath(forma)
-    ctx.setFillColor(verde)
+    ctx.setFillColor(Marca.tinta.cgColor)
     ctx.fillPath()
     ctx.restoreGState()
 
-    // El dibujo está pensado en una cuadrícula de 512. En los tamaños pequeños los trazos son más gruesos
-    // y las barras van más separadas, para que no se empasten.
-    let u = caja / 512
-    let chico = px <= 32
-    let radio: CGFloat = chico ? 146 : 140
-    let anillo: CGFloat = chico ? 34 : (px == 64 ? 28 : 24)
-    let barra: CGFloat = chico ? 34 : (px == 64 ? 30 : 28)
-    let paso: CGFloat = chico ? 60 : (px == 64 ? 52 : 50)
-    let c = n / 2
-
-    ctx.setStrokeColor(CGColor(gray: 1, alpha: 1))
-    ctx.setLineWidth(anillo * u)
-    ctx.strokeEllipse(in: CGRect(x: c - radio * u, y: c - radio * u, width: 2 * radio * u, height: 2 * radio * u))
-    ctx.setLineWidth(barra * u)
-    ctx.setLineCap(.round)
-    for (dx, mitad) in [(-paso, 30), (0, 65), (paso, 30)] as [(CGFloat, CGFloat)] {
-        ctx.move(to: CGPoint(x: c + dx * u, y: c - mitad * u))
-        ctx.addLine(to: CGPoint(x: c + dx * u, y: c + mitad * u))
+    // En los tamaños pequeños el trazo es más grueso, el hueco de los puntos más ancho
+    // y la N va sin puntos, para que no se empasten.
+    let letras: (l: CGPath, n: CGPath)
+    switch px {
+    case ...32: letras = Marca.letras(grosor: 58, borde: 1.7, puntosN: false)
+    case 64: letras = Marca.letras(grosor: 54, borde: 1.3)
+    default: letras = Marca.letras()
     }
-    ctx.strokePath()
+    // La cuadrícula de 512 tiene la Y hacia abajo; el lienzo, hacia arriba.
+    let u = caja / 512
+    var t = CGAffineTransform(a: u, b: 0, c: 0, d: -u, tx: margen, ty: margen + caja)
+    for (letra, color) in [(letras.l, Marca.amarillo), (letras.n, Marca.crema)] {
+        ctx.addPath(letra.copy(using: &t)!)
+        ctx.setFillColor(color.cgColor)
+        ctx.fillPath()
+    }
     return ctx.makeImage()!
 }
 

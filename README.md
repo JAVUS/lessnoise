@@ -17,7 +17,7 @@ Proyecto personal, probado en una sola Mac: Mac mini con chip Apple y macOS 27. 
 LessNoise no depende de ningún modelo: muestra todos los micrófonos que macOS reconoce y se adapta a cada uno.
 
 - **Frecuencia:** cualquiera entre 8 y 192 kHz. La convierte internamente y corrige la deriva entre el reloj del micrófono y el del micrófono virtual.
-- **Canales:** los micrófonos mono y estéreo funcionan sin configurar nada. En interfaces de audio con varias entradas aparece el selector **Canal**, para elegir en cuál está conectado el micrófono. La elección se recuerda por dispositivo.
+- **Canales:** los micrófonos mono y estéreo funcionan sin configurar nada. En interfaces de audio con varias entradas, los ajustes del panel tienen **Microphone channel**, para elegir en cuál está conectado el micrófono. La elección se recuerda por dispositivo.
 - **Conexión y cambios:** si desconectas el micrófono, la app avisa y vuelve a funcionar al reconectarlo. Puedes cambiar de micrófono en cualquier momento desde el panel.
 
 Qué se ha comprobado y qué no:
@@ -55,16 +55,20 @@ No se distribuye la app ya compilada, porque no tiene firma de desarrollador y m
 
 ## Uso
 
-1. Haz clic en el icono de LessNoise en la barra de menús: un círculo con tres barras dentro.
-2. En **Micrófono**, elige tu micrófono real. Deja **Entregar en: BlackHole 2ch**. Si usas una interfaz de audio, elige también el **Canal**.
+1. Haz clic en el icono de LessNoise en la barra de menús: una L con una N dentro.
+2. En **Microphone**, pulsa el nombre de tu micrófono real. Si usas una interfaz de audio, elige también su canal en los ajustes (**Microphone channel**).
 3. En Teams o Webex, elige **BlackHole 2ch** como micrófono. Deja tu altavoz de siempre: no elijas BlackHole como altavoz.
 4. Si puedes, desactiva la supresión de ruido propia de la app de llamadas, para no procesar la voz dos veces.
 
-El interruptor **Quitar el ruido** y el control **Intensidad** permiten comparar con la voz original. Con el interruptor apagado, el círculo del icono se ve atenuado. Las barras **Entrada** y **Salida** muestran si llega sonido.
+La interfaz de la app está en inglés. El interruptor de arriba a la derecha enciende o apaga la limpieza, para comparar con la voz original; con él apagado, la N del icono se ve atenuada. La barra amarilla **Remove noise** es la intensidad: un clic la lleva a ese punto y también se puede arrastrar. La línea fina bajo los micrófonos se mueve con el sonido que entra, y la del borde inferior de la barra con el que sale ya limpio.
+
+El micrófono se enciende solo mientras una app usa BlackHole 2ch como micrófono, y se apaga unos 5 segundos después de que lo suelta. El resto del tiempo el panel dice **Ready** y macOS no muestra el indicador naranja de micrófono. Para comprobar tu micrófono sin entrar a una llamada, pulsa **Test**, junto a la barra: lo enciende hasta 30 segundos, o hasta que cierres el panel.
+
+Abajo a la derecha del panel hay dos botones. La tuerca abre los ajustes: **Open at login**, para que LessNoise arranque con la Mac; **Send to**, el micrófono virtual donde entrega la voz, que debe quedar en BlackHole 2ch; y **Microphone channel**, si el micrófono tiene más de un canal. El botón de apagado cierra LessNoise.
 
 ## Limitaciones
 
-- **LessNoise debe estar abierto durante la llamada.** Si lo cierras, los demás dejan de oírte. Para que arranque solo con la Mac, marca **Abrir al iniciar sesión** en su panel.
+- **LessNoise debe estar abierto durante la llamada.** Si lo cierras, los demás dejan de oírte. Para que arranque solo con la Mac, activa **Open at login** en los ajustes del panel.
 - El motor separa voz de ruido, pero no distingue tu voz de la de otras personas. Alguien que hable cerca de tu micrófono puede oírse.
 - Cada vez que recompilas la app, macOS vuelve a pedir el permiso de micrófono. Para evitarlo, ejecuta una vez `./app/crear_certificado.sh` antes de compilar: crea un certificado local en tu llavero y `compilar.sh` firma con él.
 - Solo limpia tu micrófono, no lo que tú oyes de los demás.
@@ -81,10 +85,10 @@ La app no abre conexiones de red y no escribe audio en disco. Tampoco cambia el 
 | `app/compilar.sh` | Compila y firma localmente `LessNoise.app` |
 | `app/instalar.sh` | Compila, instala en Aplicaciones y abre la app |
 | `app/crear_certificado.sh` | Opcional: crea el certificado local para la firma |
-| `app/AppIcon.icns`, `app/icono` | Icono de la app y el código que lo dibuja |
+| `app/AppIcon.icns`, `app/icono` | Icono de la app y el código que lo dibuja. El logotipo sale de `app/Sources/Marca.swift` |
 | `pruebas/fase0` | Prueba de 10 minutos de BlackHole con un tono |
 | `pruebas/fase1` | Banco de pruebas del audio: relojes simulados, retraso y cortes |
 
 ## Desinstalar
 
-Desmarca **Abrir al iniciar sesión**, cierra LessNoise y borra `LessNoise.app` de Aplicaciones. Para quitar BlackHole, usa el desinstalador de [su página](https://existential.audio/blackhole/).
+Desactiva **Open at login** en los ajustes, cierra LessNoise con el botón de apagado y borra `LessNoise.app` de Aplicaciones. Para quitar BlackHole, usa el desinstalador de [su página](https://existential.audio/blackhole/).

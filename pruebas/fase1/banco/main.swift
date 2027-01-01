@@ -1,5 +1,6 @@
 // Banco de pruebas del audio. No graba en disco; solo muestra números.
 //   banco sim                      relojes simulados con deriva, sin dispositivos
+//   banco pausa                    apagar y volver a encender: no sale audio viejo ni hay cortes
 //   banco lista                    dispositivos
 //   banco real <uid|nombre> <s>    micrófono real → BlackHole; mide cortes y retraso total
 import CoreAudio
@@ -69,6 +70,30 @@ case "sim":
     }
     ok = simular(48000, bloqueE: 256, ppm: 100, minutos: 120) && ok
     print(ok ? "SIMULACIÓN: OK" : "SIMULACIÓN: FALLO"); exit(ok ? 0 : 1)
+case "pausa":
+    func probarPausa(_ fe: Double, _ be: Int) -> Bool {
+        let fs = 48000.0, bs = 256, r = Remuestreador(entrada: fe, salida: fs, bloqueEntrada: be, bloqueSalida: bs)
+        var out = [Float](repeating: 0, count: bs)
+        // Devuelve el pico de salida y cuánto tarda en salir el primer sonido.
+        func tramo(_ desde: Double, _ dura: Double, _ nivel: Float) -> (pico: Float, primero: Double) {
+            var te = desde, ts = desde, pico: Float = 0, primero = -1.0
+            while ts < desde + dura {
+                if te <= ts { r.escribir(be, ahora: te) { _ in nivel }; te += Double(be) / fe }
+                else { r.ahora = ts; r.leer(&out, bs); let p = out.reduce(0) { max($0, abs($1)) }; pico = max(pico, p)
+                    if p > 0.01, primero < 0 { primero = ts - desde }; ts += Double(bs) / fs }
+            }
+            return (pico, primero)
+        }
+        let a = tramo(0, 5, 0.9); r.vaciar()
+        let b = tramo(3600, 2, 0); r.vaciar() // una hora después, en silencio: no debe salir nada de lo anterior
+        let c = tramo(7200, 5, 0.5), v = r.vacios.load(ordering: .relaxed), s = r.saltos.load(ordering: .relaxed)
+        let ok = a.pico > 0.8 && b.pico == 0 && abs(c.pico - 0.5) < 0.1 && c.primero >= 0 && c.primero < 0.05 && v == 0 && s == 0
+        print(String(format: "%6.0f Hz: resto tras la pausa=%.6f  vuelve a sonar a los %.0f ms  vacíos=%d saltos=%d  %@", fe, b.pico, c.primero * 1000, v, s, ok ? "OK" : "FALLO"))
+        return ok
+    }
+    var ok = true
+    for (f, b) in [(8000.0, 128), (16000, 128), (44100, 256), (48000, 256), (96000, 512), (192000, 1024)] { ok = probarPausa(f, b) && ok }
+    print(ok ? "PAUSA: OK" : "PAUSA: FALLO"); exit(ok ? 0 : 1)
 case "canales": // comprueba la elección de canal con bloques sintéticos: la muestra i del canal g vale g + 1 + i/1000
     func probar(_ nombre: String, _ forma: [Int], _ canal: Int, _ esperado: Float) -> Bool {
         let n = 64, lista = AudioBufferList.allocate(maximumBuffers: forma.count); var g = 0
@@ -138,5 +163,5 @@ case "largo": // banco largo <uid|nombre> <segundos>: cuándo ocurren los cortes
         print("\(m.nombre): \(segs) s, cortes al arrancar=\(k0 - tardios), después=\(tardios), espera \(lo)–\(hi) ms")
         c.detener(); exit(tardios == 0 ? 0 : 1)
     } catch { print("ERROR: \(error)"); exit(1) }
-default: print("uso: banco sim | lista | real <uid|nombre> <segundos>")
+default: print("uso: banco sim | pausa | canales | lista | real <uid|nombre> <segundos>")
 }

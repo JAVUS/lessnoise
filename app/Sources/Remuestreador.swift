@@ -103,6 +103,12 @@ final class Remuestreador: @unchecked Sendable {
         return true
     }
 
+    /// Olvida el audio guardado y conserva la deriva aprendida. Solo con los dos dispositivos detenidos.
+    func vaciar() {
+        buf.update(repeating: 0, count: capacidad)
+        cebado = false
+    }
+
     private func esperaContinua() -> Double {
         Double(bitPattern: faseMic.load(ordering: .relaxed)) + ahora * frecEntrada
             - Double(indice + toques/2) - fraccion

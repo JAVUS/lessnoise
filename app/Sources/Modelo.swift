@@ -5,27 +5,24 @@ import ServiceManagement
 import SwiftUI
 
 enum Estado: Equatable {
-    case iniciando, funcionando, sinPermiso, sinDriver, micDesconectado, sinMicrofonos
+    /// `enEspera`: todo listo y el micrófono apagado, hasta que una app lo necesite.
+    case iniciando, enEspera, funcionando, sinPermiso, sinDriver, micDesconectado, sinMicrofonos
     case error(String)
 
+    /// Lo que lee el usuario en el panel: va en inglés, como toda la interfaz.
     var texto: String {
         switch self {
-        case .iniciando: return "Iniciando…"
-        case .funcionando: return "Funcionando"
-        case .sinPermiso: return "Falta el permiso de micrófono"
-        case .sinDriver: return "BlackHole no está instalado"
-        case .micDesconectado: return "Micrófono desconectado"
-        case .sinMicrofonos: return "No hay micrófonos conectados"
+        case .iniciando: return "Starting…"
+        case .enEspera: return "Ready"
+        case .funcionando: return "Running"
+        case .sinPermiso: return "Microphone access needed"
+        case .sinDriver: return "BlackHole is not installed"
+        case .micDesconectado: return "Microphone disconnected"
+        case .sinMicrofonos: return "No microphones connected"
         case .error(let e): return e
         }
     }
-    var color: Color {
-        switch self {
-        case .funcionando: return .green
-        case .iniciando: return .secondary
-        default: return .orange
-        }
-    }
+    var todoBien: Bool { self == .enEspera || self == .funcionando }
 }
 
 /// Niveles de los medidores. Van aparte para que sus cambios, 10 por segundo,
@@ -51,6 +48,8 @@ final class Modelo: ObservableObject {
     /// Canales del micrófono elegido y cuál se usa: 0 = automático. Se recuerda por micrófono.
     @Published private(set) var canalesMic = 0
     @Published private(set) var canal = 0
+    /// Prueba del micrófono pedida desde el panel.
+    @Published private(set) var probando = false
     /// Si macOS abre LessNoise al iniciar sesión. El dato lo guarda el sistema, no la app.
     @Published private(set) var abrirAlIniciar = SMAppService.mainApp.status == .enabled
 
@@ -68,12 +67,16 @@ final class Modelo: ObservableObject {
     private var escuchas: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
     private var pendiente: DispatchWorkItem?
     private var actividad: NSObjectProtocol?
+    /// Para saber si otra app está usando el micrófono virtual, sin frenar la interfaz.
+    private let vigia = DispatchQueue(label: "local.lessnoise.vigia", qos: .userInitiated)
+    private var enUso = false, mirando = false, ultimoUso = -100.0, atento = 0
+    private var finPrueba: DispatchWorkItem?
     private var ultimos = (mic: 0, salida: 0), sinAvance = 0, sinSonido = 0, pulso = 0, cortesPrevios = 0, segundos = 0
 
     init() {
         micUID = ajustes.string(forKey: "mic") ?? ""
         salidaUID = ajustes.string(forKey: "salida") ?? Modelo.uidVirtual
-        nombreMic = ajustes.string(forKey: "nombreMic") ?? "Micrófono guardado"
+        nombreMic = ajustes.string(forKey: "nombreMic") ?? "Saved microphone"
         limpieza = ajustes.object(forKey: "limpieza") as? Bool ?? true
         intensidad = min(100, max(0, ajustes.object(forKey: "intensidad") as? Double ?? 100))
         actividad = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
@@ -98,7 +101,7 @@ final class Modelo: ObservableObject {
     func fijarAbrirAlIniciar(_ activar: Bool) {
         do {
             if activar { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch { NSLog("LessNoise: no se pudo cambiar el inicio automático: \(error)") }
+        } catch { NSLog("LessNoise: could not change open at login: \(error)") }
         refrescarAbrirAlIniciar()
     }
 
@@ -116,7 +119,12 @@ final class Modelo: ObservableObject {
 
     private func escuchar(_ id: AudioObjectID, _ sel: AudioObjectPropertySelector) {
         var a = HAL.direccion(sel)
-        let b: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.reiniciar(en: 0.5, soloSiCambia: true) } }
+        let b: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                if sel == kAudioDevicePropertyDeviceIsRunningSomewhere { self?.atento = 20; self?.mirar() }
+                else { self?.reiniciar(en: 0.5, soloSiCambia: true) }
+            }
+        }
         if AudioObjectAddPropertyListenerBlock(id, &a, .main, b) == noErr, id != HAL.sistema { escuchas.append((id, a, b)) }
     }
 
@@ -135,7 +143,7 @@ final class Modelo: ObservableObject {
 
     /// Conectar otro aparato no debe cortar una llamada en curso.
     private func sigueIgual() -> Bool {
-        guard let c = cadena, estado == .funcionando else { return false }
+        guard let c = cadena, estado.todoBien else { return false }
         let ds = HAL.dispositivos()
         return ds.contains { $0.id == c.mic && $0.uid == micUID } && ds.contains { $0.id == c.salida && $0.uid == salidaUID }
             && HAL.frecuencia(c.mic) == c.puente.frecEntrada && HAL.frecuencia(c.salida) == c.puente.frecSalida
@@ -153,8 +161,69 @@ final class Modelo: ObservableObject {
         for (id, a, b) in escuchas { var a = a; AudioObjectRemovePropertyListenerBlock(id, &a, .main, b) }
         escuchas = []
         cadena?.detener(); cadena = nil
+        limpiarMedidas()
+    }
+
+    private func limpiarMedidas() {
         medidores.entrada = 0; medidores.salida = 0; micMudo = false
         sinAvance = 0; sinSonido = 0; ultimos = (0, 0)
+        cortesPrevios = 0; segundos = 0; cortes = 0
+    }
+
+    // MARK: micrófono a pedido
+
+    /// Averigua si otra app está usando el micrófono virtual. El resultado llega a `anotarUso`.
+    private func mirar() {
+        guard let id = cadena?.salida, !mirando else { return }
+        mirando = true
+        vigia.async { [weak self] in
+            let hay = HAL.enMarcha(id) && HAL.otraAppEscucha(id)
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.anotarUso(hay, id) } }
+        }
+    }
+
+    private func anotarUso(_ hay: Bool, _ id: AudioDeviceID) {
+        mirando = false
+        guard cadena?.salida == id else { return }
+        if hay {
+            enUso = true; ultimoUso = ProcessInfo.processInfo.systemUptime
+            if estado == .enEspera { encender() }
+        } else if ProcessInfo.processInfo.systemUptime - ultimoUso >= 5 {
+            // Con margen: algunas apps sueltan el micrófono y lo vuelven a tomar al entrar a la llamada.
+            enUso = false
+            if !probando { apagar() }
+        }
+    }
+
+    private func encender() {
+        guard let c = cadena else { return }
+        limpiarMedidas()
+        do {
+            try c.iniciar()
+            estado = .funcionando
+        } catch {
+            parar()
+            estado = .error("\(error)")
+            reiniciar(en: 3)
+        }
+    }
+
+    private func apagar() {
+        guard estado == .funcionando else { return }
+        cadena?.detener()
+        limpiarMedidas()
+        estado = .enEspera
+    }
+
+    /// Enciende el micrófono para ver si llega sonido. Se apaga al cerrar el panel o a los 30 segundos.
+    func probar(_ si: Bool) {
+        finPrueba?.cancel(); finPrueba = nil
+        if probando != si { probando = si }
+        guard si else { if !enUso { apagar() }; return }
+        if estado == .enEspera { encender() }
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.probar(false) } }
+        finPrueba = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: w)
     }
 
     private func arrancar() {
@@ -174,12 +243,12 @@ final class Modelo: ObservableObject {
             if canalesMic != mic.entradas { canalesMic = mic.entradas }
             if canal != elegido { canal = elegido }
             let c = try Cadena(mic: mic.id, salida: salida.id, mezcla: limpieza ? Float(intensidad) : 0, canal: elegido)
-            try c.iniciar()
-            cadena = c; cortesPrevios = 0; segundos = 0; cortes = 0
+            cadena = c
+            escuchar(salida.id, kAudioDevicePropertyDeviceIsRunningSomewhere)
             for id in [mic.id, salida.id] { escuchar(id, kAudioDevicePropertyNominalSampleRate) }
             retrasoMs = Int((c.latenciaMotor + c.puente.objetivo / c.puente.frecEntrada
                              + Double(c.bloqueMic) / c.puente.frecEntrada + Double(c.bloqueSalida) / c.puente.frecSalida) * 1000)
-            estado = .funcionando
+            if enUso || probando { encender() } else { estado = .enEspera; mirar() }
         } catch {
             estado = .error("\(error)")
             reiniciar(en: 3)
@@ -193,6 +262,9 @@ final class Modelo: ObservableObject {
             if pulso % 20 == 0, estado == .sinPermiso, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized { arrancar() }
             return
         }
+        if pulso % 10 == 0 || (atento > 0 && estado == .enEspera) { mirar() }
+        if atento > 0 { atento -= 1 }
+        guard estado == .funcionando else { return }
         let p = c.tomarPicos()
         if panelVisible {
             medidores.entrada = max(p.entrada, medidores.entrada * 0.8); medidores.salida = max(p.salida, medidores.salida * 0.8)

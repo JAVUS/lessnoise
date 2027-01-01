@@ -6,7 +6,7 @@ import Synchronization
 struct ErrorAudio: Error, CustomStringConvertible { let description: String }
 
 private func exigir(_ st: OSStatus, _ que: String) throws {
-    if st != noErr { throw ErrorAudio(description: "\(que) (código \(st))") }
+    if st != noErr { throw ErrorAudio(description: "\(que) (code \(st))") }
 }
 
 enum Reloj {
@@ -46,7 +46,7 @@ final class Cadena: @unchecked Sendable {
         bloqueSalida = HAL.fijarBloque(salida, HAL.bloqueSugerido(fs))
         puente = Remuestreador(entrada: max(fe, 1), salida: max(fs, 1), bloqueEntrada: bloqueMic, bloqueSalida: bloqueSalida)
         marca.mFlags = .sampleTimeValid
-        guard fe > 0, fs > 0 else { throw ErrorAudio(description: "No se pudo leer la frecuencia del dispositivo") }
+        guard fe > 0, fs > 0 else { throw ErrorAudio(description: "Could not read the device's sample rate") }
         try crearMotor(frecuencia: fs, mezcla: mezcla)
     }
 
@@ -61,18 +61,18 @@ final class Cadena: @unchecked Sendable {
                                           componentSubType: kAudioUnitSubType_AUSoundIsolation,
                                           componentManufacturer: kAudioUnitManufacturer_Apple,
                                           componentFlags: 0, componentFlagsMask: 0)
-        guard let c = AudioComponentFindNext(nil, &d) else { throw ErrorAudio(description: "macOS no ofrece el motor de voz") }
-        try exigir(AudioComponentInstanceNew(c, &motor), "No se pudo crear el motor")
+        guard let c = AudioComponentFindNext(nil, &d) else { throw ErrorAudio(description: "macOS does not provide the voice engine") }
+        try exigir(AudioComponentInstanceNew(c, &motor), "Could not create the engine")
         let m = motor!
         var f = AudioStreamBasicDescription(
             mSampleRate: frecuencia, mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved,
             mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
         let tf = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        try exigir(AudioUnitSetProperty(m, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, tf), "Formato no admitido")
-        try exigir(AudioUnitSetProperty(m, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &f, tf), "Formato no admitido")
+        try exigir(AudioUnitSetProperty(m, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, tf), "Unsupported format")
+        try exigir(AudioUnitSetProperty(m, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &f, tf), "Unsupported format")
         var maxF = UInt32(Self.maximo)
-        try exigir(AudioUnitSetProperty(m, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &maxF, 4), "Tamaño de bloque")
+        try exigir(AudioUnitSetProperty(m, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &maxF, 4), "Block size")
         var cb = AURenderCallbackStruct(inputProc: { ref, _, _, _, n, lista in
             let puente = Unmanaged<Remuestreador>.fromOpaque(ref).takeUnretainedValue()
             guard let lista, let p = UnsafeMutableAudioBufferListPointer(lista)[0].mData else { return kAudioUnitErr_NoConnection }
@@ -80,10 +80,10 @@ final class Cadena: @unchecked Sendable {
             return noErr
         }, inputProcRefCon: Unmanaged.passUnretained(puente).toOpaque())
         try exigir(AudioUnitSetProperty(m, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb,
-                                        UInt32(MemoryLayout<AURenderCallbackStruct>.size)), "Conexión del motor")
+                                        UInt32(MemoryLayout<AURenderCallbackStruct>.size)), "Engine connection")
         AudioUnitSetParameter(m, AudioUnitParameterID(kAUSoundIsolationParam_SoundToIsolate), kAudioUnitScope_Global, 0, 1, 0)
         fijarMezcla(mezcla)
-        try exigir(AudioUnitInitialize(m), "No se pudo iniciar el motor")
+        try exigir(AudioUnitInitialize(m), "Could not start the engine")
         var l = 0.0, t = UInt32(8)
         AudioUnitGetProperty(m, kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0, &l, &t)
         latenciaMotor = l
@@ -96,19 +96,23 @@ final class Cadena: @unchecked Sendable {
         }
     }
 
+    /// Se puede iniciar y detener varias veces: el motor queda listo entre una y otra.
     func iniciar() throws {
+        // Que no salga un resto de la vez anterior.
+        puente.vaciar()
+        if let m = motor { AudioUnitReset(m, kAudioUnitScope_Global, 0) }
         do {
             try exigir(AudioDeviceCreateIOProcIDWithBlock(&procMic, mic, nil) { [unowned self] ahora, ent, _, sal, _ in
                 // Si el micrófono también es altavoz (auriculares), su salida queda en silencio.
                 for b in UnsafeMutableAudioBufferListPointer(sal) { if let d = b.mData { memset(d, 0, Int(b.mDataByteSize)) } }
                 recibir(ent, Reloj.segundos(ahora.pointee.mHostTime))
-            }, "No se pudo abrir el micrófono")
+            }, "Could not open the microphone")
             try exigir(AudioDeviceCreateIOProcIDWithBlock(&procSalida, salida, nil) { [unowned self] ahora, _, _, sal, _ in
                 puente.ahora = Reloj.segundos(ahora.pointee.mHostTime)
                 entregar(sal)
-            }, "No se pudo abrir el micrófono virtual")
-            try exigir(AudioDeviceStart(mic, procMic), "No se pudo iniciar el micrófono")
-            try exigir(AudioDeviceStart(salida, procSalida), "No se pudo iniciar el micrófono virtual")
+            }, "Could not open the virtual microphone")
+            try exigir(AudioDeviceStart(mic, procMic), "Could not start the microphone")
+            try exigir(AudioDeviceStart(salida, procSalida), "Could not start the virtual microphone")
         } catch { detener(); throw error }
     }
 

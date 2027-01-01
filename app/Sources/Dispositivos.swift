@@ -32,6 +32,31 @@ enum HAL {
         return st == noErr ? v?.takeRetainedValue() as String? : nil
     }
 
+    static func objetos(_ id: AudioObjectID, _ sel: AudioObjectPropertySelector,
+                        _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID] {
+        var a = direccion(sel, scope), t: UInt32 = 0
+        let uno = MemoryLayout<AudioObjectID>.size
+        guard AudioObjectGetPropertyDataSize(id, &a, 0, nil, &t) == noErr, t > 0 else { return [] }
+        var v = [AudioObjectID](repeating: 0, count: Int(t) / uno)
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &t, &v) == noErr else { return [] }
+        return Array(v.prefix(Int(t) / uno))
+    }
+
+    /// Si alguna app, incluida esta, tiene el dispositivo en marcha. Es una consulta barata.
+    static func enMarcha(_ id: AudioDeviceID) -> Bool {
+        valor(id, kAudioDevicePropertyDeviceIsRunningSomewhere, UInt32(0)) == 1
+    }
+
+    /// Si otra app está usando el dispositivo como micrófono. Recorre los procesos de audio y tarda
+    /// unos 35 ms: no llamarla desde el hilo principal ni desde el de audio.
+    static func otraAppEscucha(_ id: AudioDeviceID) -> Bool {
+        objetos(sistema, kAudioHardwarePropertyProcessObjectList).contains { p in
+            valor(p, kAudioProcessPropertyIsRunningInput, UInt32(0)) == 1
+                && valor(p, kAudioProcessPropertyPID, pid_t(0)) != getpid()
+                && objetos(p, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput).contains(id)
+        }
+    }
+
     static func canales(_ id: AudioDeviceID, _ scope: AudioObjectPropertyScope) -> Int {
         var a = direccion(kAudioDevicePropertyStreamConfiguration, scope), t: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(id, &a, 0, nil, &t) == noErr, t > 0 else { return 0 }
