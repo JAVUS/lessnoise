@@ -12,6 +12,8 @@ LessNoise usa el aislamiento de voz que trae macOS (`AUSoundIsolation`) y entreg
 
 Proyecto personal, probado en una sola Mac: Mac mini con chip Apple y macOS 27. En esa Mac baja la música y el ruido de fondo hasta casi silencio, con unos 80 ms de retraso. No se ha probado en otros equipos ni en otras versiones de macOS.
 
+La versión para Windows está en preparación y aún no tiene código: el plan está en [`windows/PLAN.md`](windows/PLAN.md).
+
 ## Micrófonos compatibles
 
 LessNoise no depende de ningún modelo: muestra todos los micrófonos que macOS reconoce y se adapta a cada uno.
@@ -88,6 +90,7 @@ La app no abre conexiones de red y no escribe audio en disco. Tampoco cambia el 
 | `app/AppIcon.icns`, `app/icono` | Icono de la app y el código que lo dibuja. El logotipo sale de `app/Sources/Marca.swift` |
 | `pruebas/fase0` | Prueba de 10 minutos de BlackHole con un tono |
 | `pruebas/fase1` | Banco de pruebas del audio: relojes simulados, retraso y cortes |
+| `windows` | Plan de la versión para Windows, todavía sin código |
 
 ## Desinstalar
 
